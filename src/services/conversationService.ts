@@ -26,7 +26,11 @@ export class ConversationService {
   constructor(config?: ConversationConfig) {
     this.config = {
       provider: config?.provider ?? "openrouter",
-      openRouterApiKey: config?.openRouterApiKey ?? process.env.EXPO_PUBLIC_OPENROUTER_API_KEY ?? "",
+      openRouterApiKey:
+        config?.openRouterApiKey ??
+        process.env.EXPO_PUBLIC_OPENROUTER_KEY ??
+        process.env.EXPO_PUBLIC_OPENROUTER_API_KEY ??
+        "",
       groqApiKey: config?.groqApiKey ?? process.env.EXPO_PUBLIC_GROQ_API_KEY ?? "",
       model: config?.model ?? process.env.EXPO_PUBLIC_SENTIA_CHAT_MODEL ?? "meta-llama/llama-3.1-8b-instruct",
     };

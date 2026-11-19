@@ -2,15 +2,12 @@ import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Audio } from "expo-av";
 import { CameraView, useCameraPermissions } from "expo-camera";
-import { runRealSosSequence } from "./services/sosSequence";
-import { requestSosPermissions } from "./services/permissions";
 import Constants from "expo-constants";
 import * as ImageManipulator from "expo-image-manipulator";
 import * as Linking from "expo-linking";
 import * as Location from "expo-location";
 import { Accelerometer, Barometer, Gyroscope, Magnetometer, Pedometer } from "expo-sensors";
 import * as Speech from "expo-speech";
-import { playSosSound } from "./services/sosSound";
 import {
   ExpoSpeechRecognitionModule,
   useSpeechRecognitionEvent,
@@ -19,7 +16,6 @@ import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   AppState,
-  type AppStateStatus,
   Dimensions,
   Image,
   PanResponder,
@@ -29,7 +25,8 @@ import {
   Text,
   TouchableOpacity,
   Vibration,
-  View
+  View,
+  type AppStateStatus
 } from "react-native";
 import {
   BARO_INDOOR_THRESHOLD_HPA,
@@ -37,9 +34,9 @@ import {
   BARO_SAMPLE_WINDOW_MS,
   BARO_WARN_COOLDOWN_MS,
   DOUBLE_SHAKE_WINDOW_MS,
+  FALL_FREEFALL_MIN_MS,
   FALL_FREEFALL_THRESHOLD_G,
   FALL_IMPACT_THRESHOLD_G,
-  FALL_FREEFALL_MIN_MS,
   FALL_STILLNESS_CONFIRM_MS,
   FALL_STILLNESS_THRESHOLD_G,
   GYRO_TILT_COOLDOWN_MS,
@@ -67,18 +64,22 @@ import {
 } from "./prompts";
 import { intentRouter } from "./services/intentRouter";
 import { navigationService } from "./services/navigationService";
+import { requestSosPermissions } from "./services/permissions";
 import { runGuardianSetup, type SosFlowIO } from "./services/sosFlow";
+import { runRealSosSequence } from "./services/sosSequence";
 import { loadGuardians, removeGuardian, type GuardianContact } from "./services/sosService";
+import { playSosSound } from "./services/sosSound";
 
+import { onVolumeDownLongPress } from "./services/volumeButtonService";
 import type { AppMode, ConvMessage, LangKey, OcrType, SavedFace, WwmUrgency } from "./types";
 import {
   detectCurrencyByColor,
   detectOcrHint,
   isHallucination,
   isHazard,
+  isHelpTrigger,
   isVisualQuestion,
   isWalkWithMeRequest,
-  isHelpTrigger,
 } from "./utils";
 import {
   processWwmFrame,
@@ -94,7 +95,6 @@ import {
   type WwmDetectedObject,
 } from "./walkWithMeEngine";
 import { normalizeYoloDetections, type YoloResponse } from "./yolov8";
-import { onVolumeDownLongPress } from "./services/volumeButtonService";
 
 const GOOGLE_MAPS_EXPO_KEY: string =
   process.env.EXPO_PUBLIC_GOOGLE_MAPS_EXPO_KEY ?? "";
@@ -1298,7 +1298,7 @@ const speakAndThen = (text: string, lang: LangKey, onFinished: () => void, urgen
     const imageData = `data:image/jpeg;base64,${base64}`;
     try {
       const response = await groqRequest({
-              model: "qwen/qwen3.6-27b",
+              model: "qwen/qwen3.8-27b",
               max_tokens: 5,
               temperature: 0.0,
         messages: [
@@ -1400,7 +1400,7 @@ const speakAndThen = (text: string, lang: LangKey, onFinished: () => void, urgen
 
     try {
       const data = await groqRequest({
-              model: "qwen/qwen3.6-27b",
+              model: "qwen/qwen3.8-27b",
               max_tokens: WWM_MAX_TOKENS,
               temperature: 0.1,
         messages: [
@@ -1443,10 +1443,9 @@ const speakAndThen = (text: string, lang: LangKey, onFinished: () => void, urgen
 
       const data = await groqRequest({
 
-        model: "qwen/qwen3.6-27b",
+        model: "qwen/qwen3.8-27b",
         max_tokens: 80,
         temperature: 0.25,
-        reasoning_effort: "none",
         messages: [
           {
             role: "user",
@@ -1455,7 +1454,7 @@ const speakAndThen = (text: string, lang: LangKey, onFinished: () => void, urgen
                 type: "text",
                 text:
                   `${prompt}\n\n` +
-                  "IMPORTANT: Read the text in the image and return ONLY the readable text. " +
+                  
                   "Do not explain your reasoning. Do not describe the image. " +
                   "Do not use <think> tags.",
               },
@@ -1494,14 +1493,16 @@ const speakAndThen = (text: string, lang: LangKey, onFinished: () => void, urgen
   const callTextAI = async (prompt: string, maxTokens: number): Promise<string | null> => {
     try {
       const data = await groqRequest({
-        model: "llama-3.3-70b-versatile",
+        model: "openai/gpt-oss-20b",
         max_tokens: maxTokens,
         temperature: 0.7,
         messages: [{ role: "user", content: prompt }],
       });
       const text = data?.choices?.[0]?.message?.content?.trim();
       if (text) return text;
-    } catch {}
+    } catch (error: any) {
+      console.log("GROQ TEXT ERROR:", error?.message);
+    }
     try {
       const data = await openRouterRequest({
         model: "google/gemini-2.5-pro",
@@ -1511,7 +1512,9 @@ const speakAndThen = (text: string, lang: LangKey, onFinished: () => void, urgen
       });
       const text = data?.choices?.[0]?.message?.content?.trim();
       if (text) return text;
-    } catch {}
+    } catch (error: any) {
+      console.log("OPENROUTER TEXT ERROR:", error?.message);
+    }
     return null;
   };
 
